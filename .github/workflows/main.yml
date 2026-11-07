@@ -210,17 +210,29 @@ jobs:
                   }
                   ClassLoader cl = param.getClassLoader();
                   hookUrl();
-                  if (isMainProcess()) {
+                  if (isXsofProcess()) {
                       hookAidl(cl);
                       hookDb(cl);
                       probeSwitch(cl);
+                  } else if (isMainProcess()) {
+                      hookDb(cl);
                   }
                   log(Log.INFO, TAG, "installed in " + processName
-                          + (isMainProcess() ? " (full)" : " (url only)"));
+                          + " (" + role() + ")");
+              }
+
+              private boolean isXsofProcess() {
+                  return processName != null && processName.endsWith(".remote");
               }
 
               private boolean isMainProcess() {
                   return processName != null && "com.miui.securitycenter".equals(processName);
+              }
+
+              private String role() {
+                  if (isXsofProcess()) return "xsof+db";
+                  if (isMainProcess()) return "db";
+                  return "url only";
               }
 
               private void hookUrl() {
