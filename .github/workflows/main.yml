@@ -327,8 +327,26 @@ jobs:
                           n++;
                       }
                       log(Log.INFO, TAG, "hook ok Leo/k " + n + "/8");
+                      deoptClass(cl, "eo.k");
+                      deoptClass(cl, "eo.k$b");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss Leo/k " + t);
+                  }
+              }
+
+              private void deoptClass(ClassLoader cl, String cls) {
+                  try {
+                      Class<?> c = Class.forName(cls, false, cl);
+                      int n = 0;
+                      for (Method mm : c.getDeclaredMethods()) {
+                          try {
+                              if (deoptimize(mm)) n++;
+                          } catch (Throwable ignored) {
+                          }
+                      }
+                      log(Log.INFO, TAG, "deopt " + cls + " " + n);
+                  } catch (Throwable t) {
+                      log(Log.INFO, TAG, "deopt miss " + cls + " " + t);
                   }
               }
 
