@@ -187,6 +187,12 @@ jobs:
               private static final Set<String> SEEN_URL = ConcurrentHashMap.newKeySet();
               private static final Set<String> SEEN_CALLER = ConcurrentHashMap.newKeySet();
               private static final Set<String> SEEN_DB = ConcurrentHashMap.newKeySet();
+              private static final Set<String> SEEN_BLK = ConcurrentHashMap.newKeySet();
+
+              // dispatchMessage 里会写库的 payload 类型；co.g 是 ICallBack、String 是查询，放行
+              private static final Set<String> DB_PAYLOAD = new HashSet<>(Arrays.asList(
+                      "co.k", "co.j", "co.d", "co.m", "co.n", "co.f", "co.b", "co.a"));
+
               private static final int PROBE_CAP = 300;
 
               private static final Set<String> DB_METHODS = new HashSet<>(Arrays.asList(
@@ -213,6 +219,7 @@ jobs:
                   if (isXsofProcess()) {
                       hookAidl(cl);
                       hookDb(cl);
+                      hookDispatch(cl);
                       probeSwitch(cl);
                       probeFraudSvc(cl);
                   } else if (isMainProcess()) {
@@ -263,7 +270,7 @@ jobs:
                   }
               }
 
-              private static void check(URL u) throws IOException {
+              private void check(URL u) throws IOException {
                   if (u == null) return;
                   String host = u.getHost();
                   if (host == null) return;
@@ -271,8 +278,11 @@ jobs:
                   if (path == null) path = "";
                   for (String[] r : RULES) {
                       if (r[0].equals(host) && path.startsWith(r[1])) {
-                          Log.i(TAG, "BLOCK " + host + path);
-                          throw new IOException("blocked by SCPrivacy: " + host + path);
+                          String bk = host + path;
+                          if (SEEN_BLK.size() < 50 && SEEN_BLK.add(bk)) {
+                              log(Log.INFO, TAG, "BLOCK " + bk);
+                          }
+                          throw new IOException("blocked by SCPrivacy: " + bk);
                       }
                   }
                   if (host.contains("sec.miui.com") || host.contains("xiaomi")) {
@@ -297,7 +307,9 @@ jobs:
                               Log.i(TAG, "probe xsof caller=" + caller);
                           }
                           if (!"com.miui.securitycenter".equals(caller)) {
-                              Log.i(TAG, "BLOCK xsof caller=" + caller);
+                              if (SEEN_BLK.size() < 50 && SEEN_BLK.add("xsof:" + caller)) {
+                                  log(Log.INFO, TAG, "BLOCK xsof caller=" + caller);
+                              }
                               return Boolean.FALSE;
                           }
                           return chain.proceed();
@@ -320,7 +332,7 @@ jobs:
                           m.setAccessible(true);
                           hook(m).intercept(chain -> {
                               if (SEEN_DB.size() < 20 && SEEN_DB.add(name)) {
-                                  Log.i(TAG, "BLOCK db " + name);
+                                  log(Log.INFO, TAG, "BLOCK db " + name);
                               }
                               return null;
                           });
@@ -331,6 +343,31 @@ jobs:
                       deoptClass(cl, "eo.k$b");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss Leo/k " + t);
+                  }
+              }
+
+              private void hookDispatch(ClassLoader cl) {
+                  try {
+                      Class<?> h = Class.forName("eo.k$b", false, cl);
+                      Method m = h.getDeclaredMethod("dispatchMessage", android.os.Message.class);
+                      m.setAccessible(true);
+                      hook(m).intercept(chain -> {
+                          android.os.Message msg = (android.os.Message) chain.getArgs().get(0);
+                          Object obj = msg == null ? null : msg.obj;
+                          String tn = obj == null ? "" : obj.getClass().getName();
+                          if (DB_PAYLOAD.contains(tn)) {
+                              if (SEEN_DB.size() < 20 && SEEN_DB.add("d:" + tn)) {
+                                  log(Log.INFO, TAG, "BLOCK db dispatch " + tn
+                                          + " what=" + msg.what);
+                              }
+                              return null;
+                          }
+                          return chain.proceed();
+                      });
+                      log(Log.INFO, TAG, "hook ok eo.k$b#dispatchMessage");
+                      deoptClass(cl, "eo.k$b");
+                  } catch (Throwable t) {
+                      log(Log.ERROR, TAG, "hook miss eo.k$b#dispatchMessage " + t);
                   }
               }
 
