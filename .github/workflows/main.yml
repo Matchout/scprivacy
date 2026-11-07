@@ -214,6 +214,7 @@ jobs:
                       hookAidl(cl);
                       hookDb(cl);
                       probeSwitch(cl);
+                      probeFraudSvc(cl);
                   } else if (isMainProcess()) {
                       hookDb(cl);
                   }
@@ -238,21 +239,25 @@ jobs:
               private void hookUrl() {
                   try {
                       Method m = URL.class.getDeclaredMethod("openConnection");
-                      hook(m).intercept(chain -> {
+                      hook(m).setExceptionMode(
+                              io.github.libxposed.api.XposedInterface.ExceptionMode.PASSTHROUGH
+                      ).intercept(chain -> {
                           check((URL) chain.getThisObject());
                           return chain.proceed();
                       });
-                      log(Log.INFO, TAG, "hook ok URL#openConnection()");
+                      log(Log.INFO, TAG, "hook ok URL#openConnection() [passthrough]");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss URL#openConnection() " + t);
                   }
                   try {
                       Method m = URL.class.getDeclaredMethod("openConnection", Proxy.class);
-                      hook(m).intercept(chain -> {
+                      hook(m).setExceptionMode(
+                              io.github.libxposed.api.XposedInterface.ExceptionMode.PASSTHROUGH
+                      ).intercept(chain -> {
                           check((URL) chain.getThisObject());
                           return chain.proceed();
                       });
-                      log(Log.INFO, TAG, "hook ok URL#openConnection(Proxy)");
+                      log(Log.INFO, TAG, "hook ok URL#openConnection(Proxy) [passthrough]");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss URL#openConnection(Proxy) " + t);
                   }
@@ -337,6 +342,48 @@ jobs:
                   } catch (Throwable t) {
                       log(Log.INFO, TAG, "probe zi.z#D() miss " + t);
                   }
+              }
+
+              private void probeFraudSvc(ClassLoader cl) {
+                  String cls = "com.xiaomi.security.xsof.frauddetection.service.MiFraudDetectionService";
+                  Class<?> svc;
+                  try {
+                      svc = Class.forName(cls, false, cl);
+                  } catch (Throwable t) {
+                      log(Log.ERROR, TAG, "probe fraudSvc class miss " + t);
+                      return;
+                  }
+                  try {
+                      Method m = svc.getDeclaredMethod("onCreate");
+                      m.setAccessible(true);
+                      hook(m).intercept(chain -> {
+                          log(Log.INFO, TAG, "probe fraudSvc.onCreate");
+                          return chain.proceed();
+                      });
+                  } catch (Throwable t) {
+                      log(Log.INFO, TAG, "probe fraudSvc onCreate miss " + t);
+                  }
+                  try {
+                      Method m = svc.getDeclaredMethod("n", android.content.Intent.class);
+                      m.setAccessible(true);
+                      hook(m).intercept(chain -> {
+                          log(Log.INFO, TAG, "probe fraudSvc.onScreenShot");
+                          return chain.proceed();
+                      });
+                  } catch (Throwable t) {
+                      log(Log.INFO, TAG, "probe fraudSvc n(Intent) miss " + t);
+                  }
+                  try {
+                      Method m = svc.getDeclaredMethod("o");
+                      m.setAccessible(true);
+                      hook(m).intercept(chain -> {
+                          log(Log.INFO, TAG, "probe fraudSvc.writeShot");
+                          return chain.proceed();
+                      });
+                  } catch (Throwable t) {
+                      log(Log.INFO, TAG, "probe fraudSvc o() miss " + t);
+                  }
+                  log(Log.INFO, TAG, "probe fraudSvc done");
               }
           }
           JAVAEOF
