@@ -181,6 +181,8 @@ jobs:
               private static final String[][] RULES = {
                       {"flash.sec.miui.com", "/user/ra"},
                       {"flash.sec.miui.com", "/user/cat"},
+                      {"flash.sec.miui.com", "/gc/dir"},
+                      {"flash.sec.miui.com", "/game/union"},
                       {"api.sec.miui.com", "/earthquake/volunteer/"},
               };
 
@@ -188,6 +190,11 @@ jobs:
               private static final Set<String> SEEN_CALLER = ConcurrentHashMap.newKeySet();
               private static final Set<String> SEEN_DB = ConcurrentHashMap.newKeySet();
               private static final Set<String> SEEN_BLK = ConcurrentHashMap.newKeySet();
+              private static final ConcurrentHashMap<String, Integer> CNT = new ConcurrentHashMap<>();
+
+              private static int hit(String key) {
+                  return CNT.merge(key, 1, Integer::sum);
+              }
 
               // dispatchMessage 里会写库的 payload 类型；co.g 是 ICallBack、String 是查询，放行
               private static final Set<String> DB_PAYLOAD = new HashSet<>(Arrays.asList(
@@ -279,9 +286,7 @@ jobs:
                   for (String[] r : RULES) {
                       if (r[0].equals(host) && path.startsWith(r[1])) {
                           String bk = host + path;
-                          if (SEEN_BLK.size() < 50 && SEEN_BLK.add(bk)) {
-                              log(Log.INFO, TAG, "BLOCK " + bk);
-                          }
+                          log(Log.INFO, TAG, "BLOCK " + bk + " #" + hit(bk));
                           throw new IOException("blocked by SCPrivacy: " + bk);
                       }
                   }
@@ -307,9 +312,8 @@ jobs:
                               Log.i(TAG, "probe xsof caller=" + caller);
                           }
                           if (!"com.miui.securitycenter".equals(caller)) {
-                              if (SEEN_BLK.size() < 50 && SEEN_BLK.add("xsof:" + caller)) {
-                                  log(Log.INFO, TAG, "BLOCK xsof caller=" + caller);
-                              }
+                              log(Log.INFO, TAG, "BLOCK xsof caller=" + caller
+                                      + " #" + hit("xsof:" + caller));
                               return Boolean.FALSE;
                           }
                           return chain.proceed();
@@ -356,10 +360,8 @@ jobs:
                           Object obj = msg == null ? null : msg.obj;
                           String tn = obj == null ? "" : obj.getClass().getName();
                           if (DB_PAYLOAD.contains(tn)) {
-                              if (SEEN_DB.size() < 20 && SEEN_DB.add("d:" + tn)) {
-                                  log(Log.INFO, TAG, "BLOCK db dispatch " + tn
-                                          + " what=" + msg.what);
-                              }
+                              log(Log.INFO, TAG, "BLOCK db dispatch " + tn
+                                      + " what=" + msg.what + " #" + hit("d:" + tn));
                               return null;
                           }
                           return chain.proceed();
