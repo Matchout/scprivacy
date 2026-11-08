@@ -184,6 +184,8 @@ jobs:
                       {"flash.sec.miui.com", "/gc/dir"},
                       {"flash.sec.miui.com", "/game/union"},
                       {"api.sec.miui.com", "/earthquake/volunteer/"},
+                      {"data.sec.miui.com", "/data/upload"},
+                      {"api.sec.miui.com", "/data/check"},
               };
 
               private static final Set<String> SEEN_URL = ConcurrentHashMap.newKeySet();
@@ -343,8 +345,6 @@ jobs:
                           n++;
                       }
                       log(Log.INFO, TAG, "hook ok Leo/k " + n + "/8");
-                      deoptClass(cl, "eo.k");
-                      deoptClass(cl, "eo.k$b");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss Leo/k " + t);
                   }
@@ -367,25 +367,8 @@ jobs:
                           return chain.proceed();
                       });
                       log(Log.INFO, TAG, "hook ok eo.k$b#dispatchMessage");
-                      deoptClass(cl, "eo.k$b");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss eo.k$b#dispatchMessage " + t);
-                  }
-              }
-
-              private void deoptClass(ClassLoader cl, String cls) {
-                  try {
-                      Class<?> c = Class.forName(cls, false, cl);
-                      int n = 0;
-                      for (Method mm : c.getDeclaredMethods()) {
-                          try {
-                              if (deoptimize(mm)) n++;
-                          } catch (Throwable ignored) {
-                          }
-                      }
-                      log(Log.INFO, TAG, "deopt " + cls + " " + n);
-                  } catch (Throwable t) {
-                      log(Log.INFO, TAG, "deopt miss " + cls + " " + t);
                   }
               }
 
