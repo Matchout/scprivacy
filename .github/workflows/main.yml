@@ -225,6 +225,7 @@ jobs:
                   }
                   ClassLoader cl = param.getClassLoader();
                   hookUrl();
+                  hookOneTrack(cl);
                   if (isXsofProcess()) {
                       hookAidl(cl);
                       hookDb(cl);
@@ -297,6 +298,32 @@ jobs:
                       if (SEEN_URL.size() < PROBE_CAP && SEEN_URL.add(key)) {
                           Log.i(TAG, "probe url " + key);
                       }
+                  }
+              }
+
+              private void hookOneTrack(ClassLoader cl) {
+                  try {
+                      Class<?> ot = Class.forName("com.xiaomi.onetrack.OneTrack", false, cl);
+                      int n = 0;
+                      for (Method m : ot.getDeclaredMethods()) {
+                          String name = m.getName();
+                          if (!name.startsWith("track") && !name.equals("adTrack")) continue;
+                          if (m.getReturnType() != void.class) continue;
+                          if (m.isSynthetic() || m.isBridge()) continue;
+                          final String key = name + "/" + m.getParameterCount();
+                          m.setAccessible(true);
+                          hook(m).intercept(chain -> {
+                              int c = hit("ot:" + key);
+                              if (c == 1 || c % 50 == 0) {
+                                  log(Log.INFO, TAG, "BLOCK onetrack " + key + " #" + c);
+                              }
+                              return null;
+                          });
+                          n++;
+                      }
+                      log(Log.INFO, TAG, "hook ok OneTrack " + n);
+                  } catch (Throwable t) {
+                      log(Log.ERROR, TAG, "hook miss OneTrack " + t);
                   }
               }
 
