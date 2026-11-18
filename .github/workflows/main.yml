@@ -209,6 +209,10 @@ jobs:
 
               private String processName = "";
 
+              // 各功能组实际安装数量，用于 installed 汇总与 DEGRADED 判定
+              private int urlOk, otOk, dbOk, aidlOk, dispOk;
+              private boolean degraded;
+
               @Override
               public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
                   processName = param.getProcessName();
@@ -235,8 +239,9 @@ jobs:
                   } else if (isMainProcess()) {
                       hookDb(cl);
                   }
-                  log(Log.INFO, TAG, "installed in " + processName
-                          + " (" + role() + ")");
+                  String sum = summary();
+                  log(degraded ? Log.ERROR : Log.INFO, TAG,
+                          "installed in " + processName + " [" + sum + "]");
               }
 
               private boolean isXsofProcess() {
@@ -247,10 +252,22 @@ jobs:
                   return processName != null && "com.miui.securitycenter".equals(processName);
               }
 
-              private String role() {
-                  if (isXsofProcess()) return "xsof+db";
-                  if (isMainProcess()) return "db";
-                  return "url only";
+              private String summary() {
+                  boolean dbScope = isXsofProcess() || isMainProcess();
+                  boolean xsof = isXsofProcess();
+                  StringBuilder sb = new StringBuilder();
+                  sb.append("url=").append(urlOk).append("/2");
+                  sb.append(" ot=").append(otOk).append("/8");
+                  if (dbScope) sb.append(" db=").append(dbOk).append("/8");
+                  if (xsof) {
+                      sb.append(" disp=").append(dispOk).append("/1");
+                      sb.append(" aidl=").append(aidlOk).append("/1");
+                  }
+                  degraded = urlOk < 2 || otOk < 8
+                          || (dbScope && dbOk != 8)
+                          || (xsof && (dispOk != 1 || aidlOk != 1));
+                  if (degraded) sb.append(" DEGRADED");
+                  return sb.toString();
               }
 
               private void hookUrl() {
@@ -262,7 +279,8 @@ jobs:
                           check((URL) chain.getThisObject());
                           return chain.proceed();
                       });
-                      log(Log.INFO, TAG, "hook ok URL#openConnection() [passthrough]");
+                      urlOk++;
+                      log(Log.INFO, TAG, "hook ok URL#openConnection() [block] exmode=passthrough");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss URL#openConnection() " + t);
                   }
@@ -274,7 +292,8 @@ jobs:
                           check((URL) chain.getThisObject());
                           return chain.proceed();
                       });
-                      log(Log.INFO, TAG, "hook ok URL#openConnection(Proxy) [passthrough]");
+                      urlOk++;
+                      log(Log.INFO, TAG, "hook ok URL#openConnection(Proxy) [block] exmode=passthrough");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss URL#openConnection(Proxy) " + t);
                   }
@@ -321,7 +340,9 @@ jobs:
                           });
                           n++;
                       }
-                      log(Log.INFO, TAG, "hook ok OneTrack " + n);
+                      otOk = n;
+                      log(n >= 8 ? Log.INFO : Log.ERROR, TAG,
+                              (n >= 8 ? "hook ok OneTrack " : "hook PARTIAL OneTrack ") + n);
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss OneTrack " + t);
                   }
@@ -347,6 +368,7 @@ jobs:
                           }
                           return chain.proceed();
                       });
+                      aidlOk = 1;
                       log(Log.INFO, TAG, "hook ok MiSafetyDetectImpl#p");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss MiSafetyDetectImpl#p " + t);
@@ -371,7 +393,9 @@ jobs:
                           });
                           n++;
                       }
-                      log(Log.INFO, TAG, "hook ok Leo/k " + n + "/8");
+                      dbOk = n;
+                      log(n == 8 ? Log.INFO : Log.ERROR, TAG,
+                              (n == 8 ? "hook ok Leo/k " : "hook PARTIAL Leo/k ") + n + "/8");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss Leo/k " + t);
                   }
@@ -393,6 +417,7 @@ jobs:
                           }
                           return chain.proceed();
                       });
+                      dispOk = 1;
                       log(Log.INFO, TAG, "hook ok eo.k$b#dispatchMessage");
                   } catch (Throwable t) {
                       log(Log.ERROR, TAG, "hook miss eo.k$b#dispatchMessage " + t);
