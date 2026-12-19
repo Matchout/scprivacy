@@ -37,19 +37,20 @@ jobs:
           export VER_CODE=$((10 + GITHUB_RUN_NUMBER))
           printf 'version=%s\nversionCode=%s\n' "$VER_FULL" "$VER_CODE" >> app/src/main/resources/META-INF/xposed/module.prop
           gradle assembleRelease lintRelease --no-daemon
-      - name: Test signing and recovery with temporary keys
-        if: github.event_name == 'pull_request'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install signing dependency
+        run: python -m pip install --only-binary=:all: cryptography==46.0.7
+      - name: Verify signing compatibility with disposable keys
         run: bash tests/signing.sh
       - name: Sign and verify release
         id: sign
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           SC_SIGNING: ${{ secrets.SC_SIGNING }}
+          SC_CERT_SHA256: ${{ vars.SC_CERT_SHA256 }}
         run: |
-          if [[ -z "$SC_SIGNING" && "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "::warning::Run bash scripts/setup-signing.sh once to enable signed APKs."
-            exit 0
-          fi
           bash scripts/sign.sh app/build/outputs/apk/release/app-release-unsigned.apk "SCPrivacy-v${VER_FULL}-api102.apk"
           echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4

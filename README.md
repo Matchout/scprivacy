@@ -2,22 +2,15 @@
 
 面向 com.miui.securitycenter 的 libxposed API 102 模块。使用 JDK 17、Gradle 8.7 和 Android SDK 35。
 
-## 首次配置签名
+## 自动签名和升级
 
-手动填写只需一个 Secret。在本机项目目录用 Bash 运行以下命令，需 JDK 17 和 OpenSSL，无需 GitHub CLI。
+在仓库 Actions Secrets 中设置一次 `SC_SIGNING`，值为随机生成的 32 个可打印 ASCII 字符。已配置时无需本地脚本。请单独离线备份，勿使用示例、常见密码或与其他项目共用。任何得到该值的人都能重建签名密钥。
 
-```bash
-bash scripts/setup-signing.sh --manual
-```
-
-打开 `~/.scprivacy/signing.secret`，复制完整的一行。在 [新建 Actions Secret](https://github.com/Matchout/scprivacy/settings/secrets/actions/new) 页面，Name 填 `SC_SIGNING`，Secret 粘贴这一行，点击 Add secret。脚本仅在本地生成文件，不会读取或写入 GitHub。若已配置，请勿使用新密钥覆盖。
-
-备份文件包含完整私钥，请离线保管。重复运行会复用本机备份，换电脑时先恢复原文件。已登录 GitHub CLI 的管理员也可去掉 `--manual` 自动上传，已有同名 Secret 时自动退出。
-
-- 每次推送到 main 或手动在 main 运行 Build SCPrivacy 都会使用同一签名。到该次运行的 Artifacts 下载并解压 APK。未配置时 push 仅验证，手动发布会报错。PR 不接触正式密钥。
-- 首次切换新签名时卸载旧模块后安装，之后使用新构建的更高版本覆盖安装。不要重新生成密钥、删除工作流重置版本号或重新发布旧构建。
-- 旧签名缓存不再使用。不要重跑旧工作流。
-- 本地可运行 `bash tests/run.sh` 进行回归测试，`gradle assembleRelease lintRelease` 生成未签名 APK 并检查代码。
+- 合并到 main 后自动构建，也可在 main 手动运行 Build SCPrivacy。到成功运行的 Artifacts 下载并解压 APK。首次更换签名时卸载旧模块，再安装新版本。此后使用新运行生成的更高版本号 APK 覆盖安装。重跑旧任务不会增加版本号。
+- 保持 `SC_SIGNING`、应用 ID、身份派生参数及工作流版本号序列不变。密码丢失无法恢复原签名。若改为另一个有效的 32 位值，会产生不同签名。
+- 可选保护：首次成功后将 apksigner 日志中的 Signer #1 certificate SHA-256 digest 填入仓库 Actions **变量** `SC_CERT_SHA256`，此后证书变化会中止发布。
+- 工作流只有仓库读取权限。仅 main 发布步骤接收正式密钥。每次用固定参数的 scrypt、P-256 和确定性自签名重建同一证书，临时私钥用完即清理。不上传密钥，不创建签名分支，不使用旧缓存。
+- 本地验证可运行 `bash tests/run.sh`、`gradle assembleRelease lintRelease`。安装工作流指定版本的 Python cryptography 和 Android Build Tools 后可运行 `bash tests/signing.sh`。签名回归使用公开测试数据和临时值。
 
 ## 兼容性
 
