@@ -13,7 +13,13 @@ case "$1 $2" in
 esac
 MOCK
 chmod +x "$tmp/gh"
+bash scripts/setup-signing.sh --manual > "$tmp/manual.log"
+test ! -e "$tmp/secret"
+cp "$HOME/.scprivacy/signing.secret" "$tmp/manual"
+bash scripts/setup-signing.sh --manual
+cmp "$tmp/manual" "$HOME/.scprivacy/signing.secret"
 bash scripts/setup-signing.sh
+cmp "$tmp/manual" "$tmp/secret"
 cp "$tmp/secret" "$tmp/original"
 bash scripts/setup-signing.sh
 rm "$tmp/secret"

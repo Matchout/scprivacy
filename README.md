@@ -4,13 +4,15 @@
 
 ## 首次配置签名
 
-在自己的电脑上进入项目目录，使用已登录仓库管理员账号的 GitHub CLI、JDK 17 和 OpenSSL，在 Bash 中运行一次：
+手动填写只需一个 Secret。在本机项目目录用 Bash 运行以下命令，需 JDK 17 和 OpenSSL，无需 GitHub CLI。
 
 ```bash
-bash scripts/setup-signing.sh
+bash scripts/setup-signing.sh --manual
 ```
 
-脚本会生成新签名，备份到 `~/.scprivacy/signing.secret`，并上传到本仓库的 Actions Secret `SC_SIGNING`。该文件包含完整签名材料，请离线安全保存。重复运行会保留已有 Secret。若 Secret 被删除，在原电脑上运行会复用备份。更换电脑时请先恢复备份。
+打开 `~/.scprivacy/signing.secret`，复制完整的一行。在 [新建 Actions Secret](https://github.com/Matchout/scprivacy/settings/secrets/actions/new) 页面，Name 填 `SC_SIGNING`，Secret 粘贴这一行，点击 Add secret。脚本仅在本地生成文件，不会读取或写入 GitHub。若已配置，请勿使用新密钥覆盖。
+
+备份文件包含完整私钥，请离线保管。重复运行会复用本机备份，换电脑时先恢复原文件。已登录 GitHub CLI 的管理员也可去掉 `--manual` 自动上传，已有同名 Secret 时自动退出。
 
 - 每次推送到 main 或手动在 main 运行 Build SCPrivacy 都会使用同一签名。到该次运行的 Artifacts 下载并解压 APK。未配置时 push 仅验证，手动发布会报错。PR 不接触正式密钥。
 - 首次切换新签名时卸载旧模块后安装，之后使用新构建的更高版本覆盖安装。不要重新生成密钥、删除工作流重置版本号或重新发布旧构建。
