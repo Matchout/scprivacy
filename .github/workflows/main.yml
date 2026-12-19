@@ -1,532 +1,71 @@
 name: Build SCPrivacy
-
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Sign and upload a release from main
+        type: boolean
+        default: false
   push:
-    branches: [ main, master ]
-    paths:
-      - '.github/workflows/*.yml'
+    branches: [main, master]
+  pull_request:
 
-env:
-  VER_BASE: '0.1'
-  VER_CODE_BASE: '10'
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      SC_MANIFESTS: ${{ vars.SC_MANIFESTS }}
+      VER_FULL: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Resolve version
-        env:
-          RUN_NO: ${{ github.run_number }}
-        run: |
-          FULL="${VER_BASE}.${RUN_NO}"
-          CODE=$(( VER_CODE_BASE + RUN_NO ))
-          echo "VER_FULL=${FULL}" >> "$GITHUB_ENV"
-          echo "VER_CODE=${CODE}" >> "$GITHUB_ENV"
-          echo "resolved ${FULL} code=${CODE}"
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
-
-      - name: Write project files
-        run: |
-          set -e
-          mkdir -p app/src/main/java/com/miui/scprivacy
-          mkdir -p app/src/main/resources/META-INF/xposed
-
-          cat > settings.gradle.kts <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "SCPrivacy"
-          include(":app")
-          EOF
-
-          cat > build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application") version "8.5.2" apply false
-          }
-          EOF
-
-          cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          android.nonTransitiveRClass=true
-          android.suppressUnsupportedCompileSdk=35
-          EOF
-
-          cat > app/build.gradle.kts <<'EOF'
-          import java.io.File
-
-          plugins {
-              id("com.android.application")
-          }
-
-          android {
-              namespace = "com.miui.scprivacy"
-              compileSdk = 35
-              buildToolsVersion = "35.0.0"
-
-              defaultConfig {
-                  applicationId = "com.miui.scprivacy"
-                  minSdk = 26
-                  targetSdk = 34
-                  versionCode = (System.getenv("VER_CODE") ?: "1").toInt()
-                  versionName = System.getenv("VER_FULL") ?: "0.1.0"
-              }
-
-              signingConfigs {
-                  create("rel") {
-                      val ks = System.getenv("KEYSTORE_FILE")
-                      if (ks != null && File(ks).exists()) {
-                          storeFile = File(ks)
-                          storePassword = System.getenv("KEYSTORE_PASS")
-                          keyAlias = System.getenv("KEYSTORE_ALIAS")
-                          keyPassword = System.getenv("KEYSTORE_KEY_PASS")
-                      }
-                  }
-              }
-
-              buildTypes {
-                  release {
-                      isMinifyEnabled = false
-                      val rel = signingConfigs.findByName("rel")
-                      signingConfig = if (rel?.storeFile?.exists() == true) rel else signingConfigs.getByName("debug")
-                  }
-              }
-
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-
-              lint {
-                  checkReleaseBuilds = false
-                  abortOnError = false
-              }
-          }
-
-          dependencies {
-              compileOnly("io.github.libxposed:api:102.0.0")
-          }
-          EOF
-
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application
-                  android:label="安全服务隐私探针"
-                  android:hasCode="true" />
-          </manifest>
-          EOF
-
-          cat > app/src/main/resources/META-INF/xposed/java_init.list <<'EOF'
-          com.miui.scprivacy.MainHook
-          EOF
-
-          cat > app/src/main/resources/META-INF/xposed/scope.list <<'EOF'
-          com.miui.securitycenter
-          EOF
-
-          printf 'minApiVersion=102\ntargetApiVersion=102\nstaticScope=true\nautoHotReload=false\nversion=%s\nversionCode=%s\n' "$VER_FULL" "$VER_CODE" > app/src/main/resources/META-INF/xposed/module.prop
-
-          echo '--- module.prop ---'
-          cat app/src/main/resources/META-INF/xposed/module.prop
-
-      - name: Write MainHook.java
-        run: |
-          set -e
-          cat > app/src/main/java/com/miui/scprivacy/MainHook.java <<'JAVAEOF'
-          package com.miui.scprivacy;
-
-          import android.util.Log;
-
-          import java.io.IOException;
-          import java.lang.reflect.Method;
-          import java.net.Proxy;
-          import java.net.URL;
-          import java.util.Arrays;
-          import java.util.HashSet;
-          import java.util.Set;
-          import java.util.concurrent.ConcurrentHashMap;
-
-          import io.github.libxposed.api.XposedModule;
-          import io.github.libxposed.api.XposedModuleInterface;
-
-          public class MainHook extends XposedModule {
-
-              private static final String TAG = "SCPrivacy";
-
-              // host + path 前缀
-              private static final String[][] RULES = {
-                      {"flash.sec.miui.com", "/user/ra"},
-                      {"flash.sec.miui.com", "/user/cat"},
-                      {"flash.sec.miui.com", "/gc/dir"},
-                      {"flash.sec.miui.com", "/game/union"},
-                      {"api.sec.miui.com", "/earthquake/volunteer/"},
-                      {"data.sec.miui.com", "/data/upload"},
-                      {"api.sec.miui.com", "/data/check"},
-              };
-
-              private static final Set<String> SEEN_URL = ConcurrentHashMap.newKeySet();
-              private static final Set<String> SEEN_CALLER = ConcurrentHashMap.newKeySet();
-              private static final Set<String> SEEN_DB = ConcurrentHashMap.newKeySet();
-              private static final Set<String> SEEN_BLK = ConcurrentHashMap.newKeySet();
-              private static final ConcurrentHashMap<String, Integer> CNT = new ConcurrentHashMap<>();
-
-              private static int hit(String key) {
-                  return CNT.merge(key, 1, Integer::sum);
-              }
-
-              // dispatchMessage 里会写库的 payload 类型；co.g 是 ICallBack、String 是查询，放行
-              private static final Set<String> DB_PAYLOAD = new HashSet<>(Arrays.asList(
-                      "co.k", "co.j", "co.d", "co.m", "co.n", "co.f", "co.b", "co.a"));
-
-              private static final int PROBE_CAP = 300;
-
-              private static final Set<String> DB_METHODS = new HashSet<>(Arrays.asList(
-                      "h1", "f1", "c1", "j1", "n1", "l1", "a1", "Y0"));
-
-              private String processName = "";
-
-              // 各功能组实际安装数量，用于 installed 汇总与 DEGRADED 判定
-              private int urlOk, otOk, dbOk, aidlOk, dispOk;
-              private boolean degraded;
-
-              @Override
-              public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
-                  processName = param.getProcessName();
-                  log(Log.INFO, TAG, "loaded in " + processName);
-              }
-
-              @Override
-              public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
-                  String pkg = param.getPackageName();
-                  if (!"com.miui.securitycenter".equals(pkg)) return;
-                  if (processName != null && processName.contains("bootaware")) {
-                      log(Log.INFO, TAG, "skip bootaware");
-                      return;
-                  }
-                  ClassLoader cl = param.getClassLoader();
-                  hookUrl();
-                  hookOneTrack(cl);
-                  if (isXsofProcess()) {
-                      hookAidl(cl);
-                      hookDb(cl);
-                      hookDispatch(cl);
-                      probeSwitch(cl);
-                      probeFraudSvc(cl);
-                  } else if (isMainProcess()) {
-                      hookDb(cl);
-                  }
-                  String sum = summary();
-                  log(degraded ? Log.ERROR : Log.INFO, TAG,
-                          "installed in " + processName + " [" + sum + "]");
-              }
-
-              private boolean isXsofProcess() {
-                  return processName != null && processName.endsWith(".remote");
-              }
-
-              private boolean isMainProcess() {
-                  return processName != null && "com.miui.securitycenter".equals(processName);
-              }
-
-              private String summary() {
-                  boolean dbScope = isXsofProcess() || isMainProcess();
-                  boolean xsof = isXsofProcess();
-                  StringBuilder sb = new StringBuilder();
-                  sb.append("url=").append(urlOk).append("/2");
-                  sb.append(" ot=").append(otOk).append("/8");
-                  if (dbScope) sb.append(" db=").append(dbOk).append("/8");
-                  if (xsof) {
-                      sb.append(" disp=").append(dispOk).append("/1");
-                      sb.append(" aidl=").append(aidlOk).append("/1");
-                  }
-                  degraded = urlOk < 2 || otOk < 8
-                          || (dbScope && dbOk != 8)
-                          || (xsof && (dispOk != 1 || aidlOk != 1));
-                  if (degraded) sb.append(" DEGRADED");
-                  return sb.toString();
-              }
-
-              private void hookUrl() {
-                  try {
-                      Method m = URL.class.getDeclaredMethod("openConnection");
-                      hook(m).setExceptionMode(
-                              io.github.libxposed.api.XposedInterface.ExceptionMode.PASSTHROUGH
-                      ).intercept(chain -> {
-                          check((URL) chain.getThisObject());
-                          return chain.proceed();
-                      });
-                      urlOk++;
-                      log(Log.INFO, TAG, "hook ok URL#openConnection() [block] exmode=passthrough");
-                  } catch (Throwable t) {
-                      log(Log.ERROR, TAG, "hook miss URL#openConnection() " + t);
-                  }
-                  try {
-                      Method m = URL.class.getDeclaredMethod("openConnection", Proxy.class);
-                      hook(m).setExceptionMode(
-                              io.github.libxposed.api.XposedInterface.ExceptionMode.PASSTHROUGH
-                      ).intercept(chain -> {
-                          check((URL) chain.getThisObject());
-                          return chain.proceed();
-                      });
-                      urlOk++;
-                      log(Log.INFO, TAG, "hook ok URL#openConnection(Proxy) [block] exmode=passthrough");
-                  } catch (Throwable t) {
-                      log(Log.ERROR, TAG, "hook miss URL#openConnection(Proxy) " + t);
-                  }
-              }
-
-              private void check(URL u) throws IOException {
-                  if (u == null) return;
-                  String host = u.getHost();
-                  if (host == null) return;
-                  String path = u.getPath();
-                  if (path == null) path = "";
-                  for (String[] r : RULES) {
-                      if (r[0].equals(host) && path.startsWith(r[1])) {
-                          String bk = host + path;
-                          log(Log.INFO, TAG, "BLOCK " + bk + " #" + hit(bk));
-                          throw new IOException("blocked by SCPrivacy: " + bk);
-                      }
-                  }
-                  if (host.contains("sec.miui.com") || host.contains("xiaomi")) {
-                      String key = host + path;
-                      if (SEEN_URL.size() < PROBE_CAP && SEEN_URL.add(key)) {
-                          Log.i(TAG, "probe url " + key);
-                      }
-                  }
-              }
-
-              private void hookOneTrack(ClassLoader cl) {
-                  try {
-                      Class<?> ot = Class.forName("com.xiaomi.onetrack.OneTrack", false, cl);
-                      int n = 0;
-                      for (Method m : ot.getDeclaredMethods()) {
-                          String name = m.getName();
-                          if (!name.startsWith("track") && !name.equals("adTrack")) continue;
-                          if (m.getReturnType() != void.class) continue;
-                          if (m.isSynthetic() || m.isBridge()) continue;
-                          final String key = name + "/" + m.getParameterCount();
-                          m.setAccessible(true);
-                          hook(m).intercept(chain -> {
-                              int c = hit("ot:" + key);
-                              if (c == 1 || c % 50 == 0) {
-                                  log(Log.INFO, TAG, "BLOCK onetrack " + key + " #" + c);
-                              }
-                              return null;
-                          });
-                          n++;
-                      }
-                      otOk = n;
-                      log(n >= 8 ? Log.INFO : Log.ERROR, TAG,
-                              (n >= 8 ? "hook ok OneTrack " : "hook PARTIAL OneTrack ") + n);
-                  } catch (Throwable t) {
-                      log(Log.ERROR, TAG, "hook miss OneTrack " + t);
-                  }
-              }
-
-              private void hookAidl(ClassLoader cl) {
-                  try {
-                      Class<?> impl = Class.forName(
-                              "com.xiaomi.security.xsof.MiSafetyDetectService$MiSafetyDetectImpl", false, cl);
-                      Method p = impl.getDeclaredMethod("p", int.class, String.class);
-                      p.setAccessible(true);
-                      hook(p).intercept(chain -> {
-                          Object a1 = chain.getArg(1);
-                          String caller = (a1 instanceof String) ? (String) a1 : null;
-                          if (caller == null) return chain.proceed();
-                          if (SEEN_CALLER.size() < 100 && SEEN_CALLER.add(caller)) {
-                              Log.i(TAG, "probe xsof caller=" + caller);
-                          }
-                          if (!"com.miui.securitycenter".equals(caller)) {
-                              log(Log.INFO, TAG, "BLOCK xsof caller=" + caller
-                                      + " #" + hit("xsof:" + caller));
-                              return Boolean.FALSE;
-                          }
-                          return chain.proceed();
-                      });
-                      aidlOk = 1;
-                      log(Log.INFO, TAG, "hook ok MiSafetyDetectImpl#p");
-                  } catch (Throwable t) {
-                      log(Log.ERROR, TAG, "hook miss MiSafetyDetectImpl#p " + t);
-                  }
-              }
-
-              private void hookDb(ClassLoader cl) {
-                  try {
-                      Class<?> k = Class.forName("eo.k", false, cl);
-                      int n = 0;
-                      for (Method m : k.getDeclaredMethods()) {
-                          if (!DB_METHODS.contains(m.getName())) continue;
-                          if (m.getReturnType() != void.class) continue;
-                          if (m.getParameterCount() != 1) continue;
-                          final String name = m.getName();
-                          m.setAccessible(true);
-                          hook(m).intercept(chain -> {
-                              if (SEEN_DB.size() < 20 && SEEN_DB.add(name)) {
-                                  log(Log.INFO, TAG, "BLOCK db " + name);
-                              }
-                              return null;
-                          });
-                          n++;
-                      }
-                      dbOk = n;
-                      log(n == 8 ? Log.INFO : Log.ERROR, TAG,
-                              (n == 8 ? "hook ok Leo/k " : "hook PARTIAL Leo/k ") + n + "/8");
-                  } catch (Throwable t) {
-                      log(Log.ERROR, TAG, "hook miss Leo/k " + t);
-                  }
-              }
-
-              private void hookDispatch(ClassLoader cl) {
-                  try {
-                      Class<?> h = Class.forName("eo.k$b", false, cl);
-                      Method m = h.getDeclaredMethod("dispatchMessage", android.os.Message.class);
-                      m.setAccessible(true);
-                      hook(m).intercept(chain -> {
-                          android.os.Message msg = (android.os.Message) chain.getArgs().get(0);
-                          Object obj = msg == null ? null : msg.obj;
-                          String tn = obj == null ? "" : obj.getClass().getName();
-                          if (DB_PAYLOAD.contains(tn)) {
-                              log(Log.INFO, TAG, "BLOCK db dispatch " + tn
-                                      + " what=" + msg.what + " #" + hit("d:" + tn));
-                              return null;
-                          }
-                          return chain.proceed();
-                      });
-                      dispOk = 1;
-                      log(Log.INFO, TAG, "hook ok eo.k$b#dispatchMessage");
-                  } catch (Throwable t) {
-                      log(Log.ERROR, TAG, "hook miss eo.k$b#dispatchMessage " + t);
-                  }
-              }
-
-              private void probeSwitch(ClassLoader cl) {
-                  try {
-                      Class<?> z = Class.forName("zi.z", false, cl);
-                      Method d = z.getDeclaredMethod("D");
-                      d.setAccessible(true);
-                      Object v = d.invoke(null);
-                      log(Log.INFO, TAG, "probe zi.z#D()=" + v);
-                  } catch (Throwable t) {
-                      log(Log.INFO, TAG, "probe zi.z#D() miss " + t);
-                  }
-              }
-
-              private void probeFraudSvc(ClassLoader cl) {
-                  String cls = "com.xiaomi.security.xsof.frauddetection.service.MiFraudDetectionService";
-                  Class<?> svc;
-                  try {
-                      svc = Class.forName(cls, false, cl);
-                  } catch (Throwable t) {
-                      log(Log.ERROR, TAG, "probe fraudSvc class miss " + t);
-                      return;
-                  }
-                  try {
-                      Method m = svc.getDeclaredMethod("onCreate");
-                      m.setAccessible(true);
-                      hook(m).intercept(chain -> {
-                          log(Log.INFO, TAG, "probe fraudSvc.onCreate");
-                          return chain.proceed();
-                      });
-                  } catch (Throwable t) {
-                      log(Log.INFO, TAG, "probe fraudSvc onCreate miss " + t);
-                  }
-                  try {
-                      Method m = svc.getDeclaredMethod("n", android.content.Intent.class);
-                      m.setAccessible(true);
-                      hook(m).intercept(chain -> {
-                          log(Log.INFO, TAG, "probe fraudSvc.onScreenShot");
-                          return chain.proceed();
-                      });
-                  } catch (Throwable t) {
-                      log(Log.INFO, TAG, "probe fraudSvc n(Intent) miss " + t);
-                  }
-                  try {
-                      Method m = svc.getDeclaredMethod("o");
-                      m.setAccessible(true);
-                      hook(m).intercept(chain -> {
-                          log(Log.INFO, TAG, "probe fraudSvc.writeShot");
-                          return chain.proceed();
-                      });
-                  } catch (Throwable t) {
-                      log(Log.INFO, TAG, "probe fraudSvc o() miss " + t);
-                  }
-                  log(Log.INFO, TAG, "probe fraudSvc done");
-              }
-          }
-          JAVAEOF
-
-      - uses: actions/cache@v4
-        id: ksc
-        with:
-          path: ${{ runner.temp }}/scprivacy.jks
-          key: scprivacy-ks-v1
-
-      - name: Prepare keystore
-        run: |
-          set -e
-          KS="$HOME/scprivacy.jks"
-          if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then
-            printf '%s' "${{ secrets.KEYSTORE_B64 }}" | base64 --decode > "$KS"
-            echo "using secret keystore"
-          elif [ -f "${{ runner.temp }}/scprivacy.jks" ]; then
-            cp "${{ runner.temp }}/scprivacy.jks" "$KS"
-            echo "using cached keystore"
-          else
-            keytool -genkeypair -v -keystore "$KS" -alias scprivacy \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass scprivacypass -keypass scprivacypass \
-              -dname "CN=SCPrivacy" >/dev/null 2>&1
-            cp "$KS" "${{ runner.temp }}/scprivacy.jks"
-            echo "generated keystore"
-          fi
-          echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
-          echo "KEYSTORE_PASS=scprivacypass" >> "$GITHUB_ENV"
-          echo "KEYSTORE_ALIAS=scprivacy" >> "$GITHUB_ENV"
-          echo "KEYSTORE_KEY_PASS=scprivacypass" >> "$GITHUB_ENV"
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-
-      - name: Build
-        run: gradle assembleRelease --no-daemon
-
-      - name: Rename
+          cache-disabled: true
+      - name: Run regression tests
+        run: bash tests/run.sh
+      - name: Build unsigned APK and run lint
         run: |
-          set -e
-          cd app/build/outputs/apk/release
-          ls -la
-          OUT="SCPrivacy-v${VER_FULL}-api102.apk"
-          if [ -f app-release.apk ]; then mv app-release.apk "$OUT"; fi
-          ls -la
-          echo "OUT=$OUT" >> "$GITHUB_ENV"
-
+          export VER_CODE=$((10 + GITHUB_RUN_NUMBER))
+          printf 'version=%s\nversionCode=%s\n' "$VER_FULL" "$VER_CODE" >> app/src/main/resources/META-INF/xposed/module.prop
+          gradle assembleRelease lintRelease --no-daemon
+      - name: Sign and verify release
+        if: inputs.release && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          KEYSTORE_KEY_PASS: ${{ secrets.KEYSTORE_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?}" "${KEYSTORE_PASS:?}" "${KEYSTORE_ALIAS:?}" "${KEYSTORE_KEY_PASS:?}"
+          umask 077
+          ks=$(mktemp "$RUNNER_TEMP/scprivacy.XXXXXX")
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          unset KEYSTORE_B64
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          out="SCPrivacy-v${VER_FULL}-api102.apk"
+          "$signer" sign --ks "$ks" --ks-key-alias "$KEYSTORE_ALIAS" \
+            --ks-pass env:KEYSTORE_PASS --key-pass env:KEYSTORE_KEY_PASS \
+            --out "$out" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs "$out"
       - uses: actions/upload-artifact@v4
+        if: inputs.release && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         with:
           name: SCPrivacy-v${{ env.VER_FULL }}
-          path: app/build/outputs/apk/release/*.apk
+          path: SCPrivacy-v${{ env.VER_FULL }}-api102.apk
+          if-no-files-found: error
