@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      SC_MANIFESTS: ${{ vars.SC_MANIFESTS }}
+      SC_MANIFESTS: ${{ vars.SC_MANIFESTS || '662589de7b6252282e326f9e6ccd35a75548a42a19cfdff37ddfa69fbc04180c' }}
       VER_FULL: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
