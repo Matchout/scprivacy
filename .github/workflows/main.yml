@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install signing dependency
-        run: python -m pip install --only-binary=:all: cryptography==46.0.7
+        run: python -m pip install --only-binary=":all:" cryptography==46.0.7
       - name: Verify signing compatibility with disposable keys
         run: bash tests/signing.sh
       - name: Sign and verify release
