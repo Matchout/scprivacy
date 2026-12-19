@@ -2,12 +2,20 @@
 
 面向 com.miui.securitycenter 的 libxposed API 102 模块。使用 JDK 17、Gradle 8.7 和 Android SDK 35。
 
-## 验证和发布
+## 首次配置签名
 
-- 运行 `bash tests/run.sh` 检查 URL 边界、重载歧义、异常隔离和版本识别。运行 `gradle assembleRelease lintRelease` 构建未签名 APK 并执行静态检查。
-- push 和 PR 只验证。正式发布需在 main 手动运行 Build SCPrivacy 并勾选 release。仅上传通过 apksigner 验证的 APK。
-- 在 GitHub Actions Secrets 配置 KEYSTORE_B64（签名库的 Base64）、KEYSTORE_PASS、KEYSTORE_ALIAS、KEYSTORE_KEY_PASS。缺少任一项将中止签名。禁止将签名材料放在缓存或源码内。
-- 旧流程使用过缓存密钥。管理员应清理历史 scprivacy-ks-v1 缓存并评估换签。换签前核对已安装版本证书和升级方案，直接更换签名可能无法覆盖安装。旧工作流运行请勿重新执行。
+在自己的电脑上进入项目目录，使用已登录仓库管理员账号的 GitHub CLI、JDK 17 和 OpenSSL，在 Bash 中运行一次：
+
+```bash
+bash scripts/setup-signing.sh
+```
+
+脚本会生成新签名，备份到 `~/.scprivacy/signing.secret`，并上传到本仓库的 Actions Secret `SC_SIGNING`。该文件包含完整签名材料，请离线安全保存。重复运行会保留已有 Secret。若 Secret 被删除，在原电脑上运行会复用备份。更换电脑时请先恢复备份。
+
+- 每次推送到 main 或手动在 main 运行 Build SCPrivacy 都会使用同一签名。到该次运行的 Artifacts 下载并解压 APK。未配置时 push 仅验证，手动发布会报错。PR 不接触正式密钥。
+- 首次切换新签名时卸载旧模块后安装，之后使用新构建的更高版本覆盖安装。不要重新生成密钥、删除工作流重置版本号或重新发布旧构建。
+- 旧签名缓存不再使用。不要重跑旧工作流。
+- 本地可运行 `bash tests/run.sh` 进行回归测试，`gradle assembleRelease lintRelease` 生成未签名 APK 并检查代码。
 
 ## 兼容性
 

@@ -1,11 +1,6 @@
 name: Build SCPrivacy
 on:
   workflow_dispatch:
-    inputs:
-      release:
-        description: Sign and upload a release from main
-        type: boolean
-        default: false
   push:
     branches: [main, master]
   pull_request:
@@ -42,29 +37,23 @@ jobs:
           export VER_CODE=$((10 + GITHUB_RUN_NUMBER))
           printf 'version=%s\nversionCode=%s\n' "$VER_FULL" "$VER_CODE" >> app/src/main/resources/META-INF/xposed/module.prop
           gradle assembleRelease lintRelease --no-daemon
+      - name: Test signing and recovery with temporary keys
+        if: github.event_name == 'pull_request'
+        run: bash tests/signing.sh
       - name: Sign and verify release
-        if: inputs.release && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        id: sign
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
-          KEYSTORE_KEY_PASS: ${{ secrets.KEYSTORE_KEY_PASS }}
+          SC_SIGNING: ${{ secrets.SC_SIGNING }}
         run: |
-          set -euo pipefail
-          : "${KEYSTORE_B64:?}" "${KEYSTORE_PASS:?}" "${KEYSTORE_ALIAS:?}" "${KEYSTORE_KEY_PASS:?}"
-          umask 077
-          ks=$(mktemp "$RUNNER_TEMP/scprivacy.XXXXXX")
-          trap 'rm -f "$ks"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
-          unset KEYSTORE_B64
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          out="SCPrivacy-v${VER_FULL}-api102.apk"
-          "$signer" sign --ks "$ks" --ks-key-alias "$KEYSTORE_ALIAS" \
-            --ks-pass env:KEYSTORE_PASS --key-pass env:KEYSTORE_KEY_PASS \
-            --out "$out" app/build/outputs/apk/release/app-release-unsigned.apk
-          "$signer" verify --verbose --print-certs "$out"
+          if [[ -z "$SC_SIGNING" && "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "::warning::Run bash scripts/setup-signing.sh once to enable signed APKs."
+            exit 0
+          fi
+          bash scripts/sign.sh app/build/outputs/apk/release/app-release-unsigned.apk "SCPrivacy-v${VER_FULL}-api102.apk"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: inputs.release && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: steps.sign.outputs.verified == 'true'
         with:
           name: SCPrivacy-v${{ env.VER_FULL }}
           path: SCPrivacy-v${{ env.VER_FULL }}-api102.apk
