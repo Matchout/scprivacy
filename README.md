@@ -14,8 +14,19 @@
 
 ## 兼容性
 
-仅对主进程与 .remote 进程中的混淆接口启用版本限制。默认没有已验证的清单，内部接口跳过并报告 SKIPPED_UNKNOWN_VERSION。URL 规则和 OneTrack 仍会运行。日志仅汇总安装结果，不能据此认定拦截生效或宿主业务正常。
+安全中心主进程和 `.remote` 进程的内部 Hook 需要匹配基础 APK 中 `AndroidManifest.xml` 原始字节的 SHA-256。Actions 默认包含以下摘要。
 
-仓库变量 SC_MANIFESTS 是经测试的安全中心基础 APK 内 AndroidManifest.xml 原始字节的 SHA-256，多个值用英文逗号分隔。清单相同的不同代码版本可能共用摘要，不能用来认证 APK。仅在核对具体版本和方法签名并完成设备回归后纳入，变更变量需重新构建。
+| 安全中心版本 | Manifest SHA-256 |
+| --- | --- |
+| 13.8.0-261020.0.1 | `662589de7b6252282e326f9e6ccd35a75548a42a19cfdff37ddfa69fbc04180c` |
+| 13.8.1-261023.0.1 | `c9883c1a39b0d59d4fccc3d7bf9ae6bb82d3dccaf73431f917d88a79988a376d` |
+
+未设置或留空 Actions 变量 `SC_MANIFESTS` 时使用上表默认值。非空变量会覆盖默认值，多个摘要用英文逗号分隔，不加空格。构建步骤 `Check effective manifest allowlist` 会报告来源，并检查两个版本是否都已包含。修改变量后需重新构建并安装。直接运行 Gradle 时需自行设置同名环境变量，未设置时清单为空。
+
+未命中或读取失败时，日志显示 `internal=SKIPPED_UNKNOWN_VERSION DEGRADED`，URL 和 OneTrack 仍会尝试安装。清单相同的不同代码版本可能共用摘要，不能用来认证 APK。新增版本前应核对方法签名。
+
+### 真机验证
+
+13.8.1 仍需真机回归。预期主进程显示 `db=8`，`.remote` 显示 `db=8`、`aidl=1`、`dispatch=1`，各组均为 `failed=0 skipped=0`。安装计数不能证明拦截效果或宿主业务正常。
 
 设备回归应覆盖冷启动、安全中心扫描、权限管理、正常网络请求、消息回调及升级后未知版本降级，检查异常退出、卡顿以及日志是否带有路径、调用方或操作记录。自动测试未覆盖 Android 和 LSPosed 真机行为。

@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      SC_MANIFESTS: ${{ vars.SC_MANIFESTS || '662589de7b6252282e326f9e6ccd35a75548a42a19cfdff37ddfa69fbc04180c' }}
+      SC_MANIFESTS: ${{ vars.SC_MANIFESTS || '662589de7b6252282e326f9e6ccd35a75548a42a19cfdff37ddfa69fbc04180c,c9883c1a39b0d59d4fccc3d7bf9ae6bb82d3dccaf73431f917d88a79988a376d' }}
       VER_FULL: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +30,18 @@ jobs:
         with:
           gradle-version: '8.7'
           cache-disabled: true
+      - name: Check effective manifest allowlist
+        env:
+          SOURCE: ${{ vars.SC_MANIFESTS && 'variable' || 'default' }}
+        run: |
+          echo "SC_MANIFESTS source=$SOURCE"
+          for digest in 662589de7b6252282e326f9e6ccd35a75548a42a19cfdff37ddfa69fbc04180c c9883c1a39b0d59d4fccc3d7bf9ae6bb82d3dccaf73431f917d88a79988a376d; do
+            if [[ ",${SC_MANIFESTS,,}," != *",$digest,"* ]]; then
+              echo "::warning::SC_MANIFESTS is missing $digest"
+              continue
+            fi
+            echo "Included $digest"
+          done
       - name: Run regression tests
         run: bash tests/run.sh
       - name: Build unsigned APK and run lint
